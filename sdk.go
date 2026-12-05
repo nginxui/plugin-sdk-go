@@ -109,6 +109,19 @@ type Plugin struct {
 	// Configure receives the settings map on plugin.configure. Optional.
 	Configure func(ctx context.Context, settings map[string]any) error
 
+	// TestSettings serves plugin.settings.test: it checks candidate settings
+	// without applying or keeping them, for example by connecting with them.
+	// The host fills in the stored secrets first, but only while the settings
+	// a secret is bound to keep their saved values (bound_to of the secret,
+	// every other setting when it lists none); otherwise the host refuses the
+	// test and never calls this. The manifest must declare
+	// settings_schema.test as well. Optional.
+	//
+	// The returned message is shown to the person: never put a credential, a
+	// request header or a response body into it. An *Error with
+	// CodeInvalidConfig and a field marks the setting at fault.
+	TestSettings func(ctx context.Context, settings map[string]any) (protocol.SettingsTestResult, error)
+
 	// Shutdown is called on plugin.shutdown to finish in-flight work.
 	// Optional. The host waits for the reply before sending plugin.exit.
 	Shutdown func(ctx context.Context) error
@@ -310,6 +323,9 @@ func (rt *runtime) register() {
 	rt.conn.Handle(protocol.MethodInitialize, rt.onInitialize)
 	rt.conn.Handle(protocol.MethodInitialized, rt.onInitialized)
 	rt.conn.Handle(protocol.MethodConfigure, rt.onConfigure)
+	if rt.plugin.TestSettings != nil {
+		rt.conn.Handle(protocol.MethodSettingsTest, rt.onSettingsTest)
+	}
 	rt.conn.Handle(protocol.MethodPing, rt.onPing)
 	rt.conn.Handle(protocol.MethodShutdown, rt.onShutdown)
 	rt.conn.Handle(protocol.MethodExit, rt.onExit)
@@ -513,6 +529,19 @@ func (rt *runtime) onConfigure(ctx context.Context, raw json.RawMessage) (any, e
 		}
 	}
 	return protocol.EmptyResult{}, nil
+}
+
+// onSettingsTest hands the candidate settings to the plugin. They are neither
+// stored in the host view nor passed to Configure.
+func (rt *runtime) onSettingsTest(ctx context.Context, raw json.RawMessage) (any, error) {
+	params, err := decode[protocol.SettingsTestParams](raw)
+	if err != nil {
+		return nil, err
+	}
+	if params.Settings == nil {
+		params.Settings = map[string]any{}
+	}
+	return rt.plugin.TestSettings(WithHost(ctx, rt.host), params.Settings)
 }
 
 func (rt *runtime) onPing(context.Context, json.RawMessage) (any, error) {
