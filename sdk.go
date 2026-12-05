@@ -111,7 +111,10 @@ type Plugin struct {
 
 	// TestSettings serves plugin.settings.test: it checks candidate settings
 	// without applying or keeping them, for example by connecting with them.
-	// The host fills in the stored secrets first. The manifest must declare
+	// The host fills in the stored secrets first, but only while the settings
+	// a secret is bound to keep their saved values (bound_to of the secret,
+	// every other setting when it lists none); otherwise the host refuses the
+	// test and never calls this. The manifest must declare
 	// settings_schema.test as well. Optional.
 	//
 	// The returned message is shown to the person: never put a credential, a
