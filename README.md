@@ -86,7 +86,7 @@ the derived list). The manifest block of each capability is described in the
 | `Probe` | `probe` | `probe.check` | `ProbeHandler` |
 | `MCP` | `mcp` | `mcp.call` | `MCPHandler`, or the ready-made `MCPTools` map |
 | `Storage` | `storage` | `storage.put`, `storage.get`, `storage.list`, `storage.delete`, optional `storage.validate` | `StorageHandler`, plus `StorageValidator` |
-| `Deploy` | `cert.deploy` | `deploy.push`, optional `deploy.validate` | `DeployHandler`, plus `DeployValidator` |
+| `Deploy` | `cert.deploy` | `deploy.push`, optional `deploy.validate` | `DeployHandler`, plus `DeployValidator` or `DeployRequestValidator` |
 | `Blocklist` | `security.blocklist` | `blocklist.fetch` | `BlocklistHandler` |
 | `Discovery` | `upstream.discovery` | `discovery.resolve` | `DiscoveryHandler` |
 | `LogSink` | `log.sink` | the `log.push` stream, gRPC only | `LogSinkHandler` |
@@ -299,6 +299,40 @@ func (cdn) Push(ctx context.Context, req sdk.DeployRequest) (string, error) {
 	return "certificate bound to zone " + zone, nil
 }
 ```
+
+`req.Locale` is the UI language code of the user who triggered the push, such
+as `zh_CN`, for a plugin that translates its messages. It is empty when nobody
+triggered the push, for example on an automatic renewal, and when an older
+host calls. Treat an empty or unknown locale as English.
+
+To check a target when it is saved, implement `DeployValidator`, or
+`DeployRequestValidator` to also get the locale and the certificate the target
+serves. The certificate comes without its private key, and it is nil when the
+target serves all certificates, when the host cannot read it, or when an older
+host calls.
+
+```go
+// ValidateRequest is optional. It must not contact the target.
+func (cdn) ValidateRequest(ctx context.Context, req sdk.DeployValidateRequest) error {
+	if req.Config["zone_id"] == "" {
+		return sdk.InvalidConfig("zone_id", "zone_id is required")
+	}
+	if req.Certificate != nil && len(req.Certificate.Domains) > 100 {
+		return sdk.InvalidConfig("zone_id", "the CDN takes at most 100 domains per certificate")
+	}
+	return nil
+}
+```
+
+### List configuration fields
+
+A field of a `configuration` form (notification channels, probes, storage
+backends, deploy targets, blocklist sources and discovery providers) may have
+the type `list` (`protocol.ConfigurationFieldList`). Its value is still one
+string in `req.Config`, holding a JSON array of strings such as `["a","b"]`:
+decode it with `json.Unmarshal`, and treat a missing or empty value as an empty
+list. Released NGINX UI versions reject a manifest that uses `list` there, so
+set `min_nginx_ui_version` to the first release that supports it.
 
 ### Blocklists
 
