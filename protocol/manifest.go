@@ -352,6 +352,11 @@ const (
 	ConfigurationFieldTextarea = "textarea"
 	ConfigurationFieldNumber   = "number"
 	ConfigurationFieldBool     = "bool"
+	// ConfigurationFieldList is a list of strings. Its value is one config
+	// string holding a JSON array of strings, such as ["a","b"]. Released
+	// nginx-ui versions reject a manifest that uses it: set
+	// min_nginx_ui_version to the first release that supports it.
+	ConfigurationFieldList = "list"
 )
 
 // ManifestMCP is the metadata block for the mcp capability.

@@ -2,8 +2,10 @@ package sdk_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -290,6 +292,108 @@ func TestDeployValidateUsesTheValidator(t *testing.T) {
 		Kind: "mycdn", Config: map[string]string{"zone_id": "zone_123"},
 	}, nil); err != nil {
 		t.Fatalf("deploy.validate: %v", err)
+	}
+}
+
+// requestValidatingDeployer implements DeployRequestValidator next to
+// DeployValidator.
+type requestValidatingDeployer struct {
+	validatingDeployer
+	validated chan sdk.DeployValidateRequest
+}
+
+func (d requestValidatingDeployer) ValidateRequest(_ context.Context, req sdk.DeployValidateRequest) error {
+	d.validated <- req
+	if req.Config["zone_id"] == "" {
+		return sdk.InvalidConfig("zone_id", "zone_id is required")
+	}
+	return nil
+}
+
+// TestDeployValidateCarriesTheCertificateAndLocale sends the params of the
+// spec vector 55-deploy-validate-certificate-locale.json.
+func TestDeployValidateCarriesTheCertificateAndLocale(t *testing.T) {
+	d := requestValidatingDeployer{
+		validatingDeployer: validatingDeployer{&deployer{pushed: make(chan sdk.DeployRequest, 1)}},
+		validated:          make(chan sdk.DeployValidateRequest, 1),
+	}
+	h := newHarness(t, sdk.Plugin{Deploy: d})
+	h.initialize(t)
+
+	params := json.RawMessage(`{
+		"kind": "mycdn",
+		"config": {"api_token": "tok_live_xxx", "zone_id": "zone_123"},
+		"certificate": {
+			"name": "example.com",
+			"domains": ["example.com", "www.example.com"],
+			"certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIBleaf\n-----END CERTIFICATE-----\n",
+			"not_after": "2026-12-20T08:15:00Z"
+		},
+		"locale": "zh_CN"
+	}`)
+	if err := h.host.Call(t.Context(), protocol.MethodDeployValidate, params, nil); err != nil {
+		t.Fatalf("deploy.validate: %v", err)
+	}
+	want := sdk.DeployValidateRequest{
+		Kind:   "mycdn",
+		Config: map[string]string{"api_token": "tok_live_xxx", "zone_id": "zone_123"},
+		Certificate: &sdk.DeployCertificateContext{
+			Name:           "example.com",
+			Domains:        []string{"example.com", "www.example.com"},
+			CertificatePEM: "-----BEGIN CERTIFICATE-----\nMIIBleaf\n-----END CERTIFICATE-----\n",
+			NotAfter:       "2026-12-20T08:15:00Z",
+		},
+		Locale: "zh_CN",
+	}
+	if got := <-d.validated; !reflect.DeepEqual(got, want) {
+		t.Fatalf("handler got %+v, want %+v", got, want)
+	}
+
+	// An older host sends neither field, and the error still names the field.
+	err := h.host.Call(t.Context(), protocol.MethodDeployValidate, json.RawMessage(`{"kind": "mycdn", "config": {}}`), nil)
+	if field := invalidConfigField(t, err); field != "zone_id" {
+		t.Fatalf("field = %q, want zone_id", field)
+	}
+	if got := <-d.validated; got.Certificate != nil || got.Locale != "" {
+		t.Fatalf("handler got %+v, want neither certificate nor locale", got)
+	}
+}
+
+// TestDeployPushCarriesTheLocale sends the params of the spec vector
+// 56-deploy-push-locale.json.
+func TestDeployPushCarriesTheLocale(t *testing.T) {
+	d := &deployer{pushed: make(chan sdk.DeployRequest, 1)}
+	h := newHarness(t, sdk.Plugin{Deploy: d})
+	h.initialize(t)
+
+	params := json.RawMessage(`{
+		"kind": "mycdn",
+		"config": {"api_token": "tok_live_xxx", "zone_id": "zone_123"},
+		"certificate": {
+			"name": "example.com",
+			"domains": ["example.com", "www.example.com"],
+			"certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIBleaf\n-----END CERTIFICATE-----\n",
+			"private_key_pem": "-----BEGIN EC PRIVATE KEY-----\nMHckey\n-----END EC PRIVATE KEY-----\n",
+			"chain_pem": "-----BEGIN CERTIFICATE-----\nMIIBissuer\n-----END CERTIFICATE-----\n",
+			"not_after": "2026-12-20T08:15:00Z"
+		},
+		"locale": "zh_CN"
+	}`)
+	if err := h.host.Call(t.Context(), protocol.MethodDeployPush, params, nil); err != nil {
+		t.Fatalf("deploy.push: %v", err)
+	}
+	if got := <-d.pushed; got.Locale != "zh_CN" || got.Certificate.Name != "example.com" {
+		t.Fatalf("handler got locale %q, certificate %q", got.Locale, got.Certificate.Name)
+	}
+
+	// Nobody triggered the push, for example on an automatic renewal.
+	if err := h.host.Call(t.Context(), protocol.MethodDeployPush, protocol.DeployPushParams{
+		Kind: "mycdn", Config: map[string]string{"zone_id": "zone_123"},
+	}, nil); err != nil {
+		t.Fatalf("deploy.push: %v", err)
+	}
+	if got := <-d.pushed; got.Locale != "" {
+		t.Fatalf("locale = %q, want none", got.Locale)
 	}
 }
 
