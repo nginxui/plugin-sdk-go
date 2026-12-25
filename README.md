@@ -592,7 +592,7 @@ through `events.on`.
 | --- | --- |
 | `NGINX_UI_PLUGIN_ID` | The plugin id from the manifest |
 | `NGINX_UI_PLUGIN_API_VERSION` | The protocol version the host speaks |
-| `NGINX_UI_PLUGIN_DATA_DIR` | The only directory the plugin may write to |
+| `NGINX_UI_PLUGIN_DATA_DIR` | A directory only this plugin may write to. Keep its state here. |
 | `NGINX_UI_VERSION` | The host version |
 | `NGINX_UI_PLUGIN_HTTP_SECRET` | Per process secret for the `http` capability, read and removed by the SDK, see [HTTP API](#http-api) |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (and lowercase) | Set only for a plugin that holds the `network` permission, and only when the host has a proxy configured. `http.ProxyFromEnvironment` and the default `http.Transport` pick them up |

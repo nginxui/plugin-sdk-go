@@ -22,8 +22,8 @@ type Info struct {
 	PluginID string
 	// APIVersion comes from NGINX_UI_PLUGIN_API_VERSION.
 	APIVersion int
-	// DataDir comes from NGINX_UI_PLUGIN_DATA_DIR and is the only writable
-	// directory the plugin owns.
+	// DataDir comes from NGINX_UI_PLUGIN_DATA_DIR and is a directory only
+	// this plugin may write to. Keep its state here.
 	DataDir string
 	// HostVersion comes from NGINX_UI_VERSION and is refined by the handshake.
 	HostVersion string
